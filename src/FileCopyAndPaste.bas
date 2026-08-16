@@ -206,8 +206,7 @@ Private Function GetLastDataRow(ByVal ws As Worksheet, ByVal headerMap As Object
 End Function
 
 Private Function IsBlankRow(ByVal ws As Worksheet, ByVal rowNumber As Long, ByVal headerMap As Object) As Boolean
-    IsBlankRow = Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_NO)).Value) _
-        And Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_CATEGORY)).Value) _
+    IsBlankRow = Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_CATEGORY)).Value) _
         And Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_SOURCE_PATH)).Value) _
         And Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_SOURCE_FILE)).Value) _
         And Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_DESTINATION_PATH)).Value)
