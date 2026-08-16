@@ -88,10 +88,7 @@ Private Sub ProcessCopyRow(ByVal ws As Worksheet, ByVal rowNumber As Long, ByVal
     Dim sourcePath As String
     Dim destinationPath As String
     Dim validationMessage As String
-
-    sourceFolder = TrimCell(ws.Cells(rowNumber, headerMap(COL_SOURCE_PATH)).Value)
-    sourceFile = TrimCell(ws.Cells(rowNumber, headerMap(COL_SOURCE_FILE)).Value)
-    destinationFolder = TrimCell(ws.Cells(rowNumber, headerMap(COL_DESTINATION_PATH)).Value)
+    Dim copyMessage As String
 
     If IsBlankRow(ws, rowNumber, headerMap) Then
         ws.Cells(rowNumber, headerMap(COL_STATUS)).Value = vbNullString
@@ -104,6 +101,10 @@ Private Sub ProcessCopyRow(ByVal ws As Worksheet, ByVal rowNumber As Long, ByVal
         WriteResult ws, rowNumber, headerMap, STATUS_ERROR, validationMessage
         Exit Sub
     End If
+
+    sourceFolder = TrimCell(ws.Cells(rowNumber, headerMap(COL_SOURCE_PATH)).Value)
+    sourceFile = TrimCell(ws.Cells(rowNumber, headerMap(COL_SOURCE_FILE)).Value)
+    destinationFolder = TrimCell(ws.Cells(rowNumber, headerMap(COL_DESTINATION_PATH)).Value)
 
     If Dir$(sourceFolder, vbDirectory) = vbNullString Then
         WriteResult ws, rowNumber, headerMap, STATUS_ERROR, "コピー元フォルダが見つかりません。"
@@ -129,20 +130,12 @@ Private Sub ProcessCopyRow(ByVal ws As Worksheet, ByVal rowNumber As Long, ByVal
         Exit Sub
     End If
 
-    On Error GoTo CopyFailed
-
-    If Dir$(destinationPath, vbNormal Or vbHidden Or vbReadOnly Or vbSystem) <> vbNullString Then
-        SetAttr destinationPath, vbNormal
-        Kill destinationPath
+    copyMessage = CopyFileWithOverwrite(sourcePath, destinationPath)
+    If Len(copyMessage) > 0 Then
+        WriteResult ws, rowNumber, headerMap, STATUS_FAILED, copyMessage
+    Else
+        WriteResult ws, rowNumber, headerMap, STATUS_DONE, vbNullString
     End If
-
-    FileCopy sourcePath, destinationPath
-    WriteResult ws, rowNumber, headerMap, STATUS_DONE, vbNullString
-    Exit Sub
-
-CopyFailed:
-    WriteResult ws, rowNumber, headerMap, STATUS_FAILED, Err.Description
-    Err.Clear
 End Sub
 
 Private Function GetHeaderMap(ByVal ws As Worksheet) As Object
@@ -180,7 +173,15 @@ End Function
 Private Function FindHeaderColumn(ByVal ws As Worksheet, ByVal headerName As String) As Long
     Dim headerCell As Range
 
-    Set headerCell = ws.Rows(HEADER_ROW).Find(What:=headerName, LookIn:=xlValues, LookAt:=xlWhole, MatchCase:=False)
+    Set headerCell = ws.Rows(HEADER_ROW).Find( _
+        What:=headerName, _
+        After:=ws.Cells(HEADER_ROW, ws.Columns.Count), _
+        LookIn:=xlValues, _
+        LookAt:=xlWhole, _
+        SearchOrder:=xlByColumns, _
+        SearchDirection:=xlNext, _
+        MatchCase:=False, _
+        SearchFormat:=False)
 
     If headerCell Is Nothing Then
         FindHeaderColumn = 0
@@ -205,19 +206,41 @@ Private Function GetLastDataRow(ByVal ws As Worksheet, ByVal headerMap As Object
 End Function
 
 Private Function IsBlankRow(ByVal ws As Worksheet, ByVal rowNumber As Long, ByVal headerMap As Object) As Boolean
-    IsBlankRow = Len(TrimCell(ws.Cells(rowNumber, headerMap(COL_NO)).Value)) = 0 _
-        And Len(TrimCell(ws.Cells(rowNumber, headerMap(COL_CATEGORY)).Value)) = 0 _
-        And Len(TrimCell(ws.Cells(rowNumber, headerMap(COL_SOURCE_PATH)).Value)) = 0 _
-        And Len(TrimCell(ws.Cells(rowNumber, headerMap(COL_SOURCE_FILE)).Value)) = 0 _
-        And Len(TrimCell(ws.Cells(rowNumber, headerMap(COL_DESTINATION_PATH)).Value)) = 0
+    IsBlankRow = Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_NO)).Value) _
+        And Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_CATEGORY)).Value) _
+        And Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_SOURCE_PATH)).Value) _
+        And Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_SOURCE_FILE)).Value) _
+        And Not CellHasInput(ws.Cells(rowNumber, headerMap(COL_DESTINATION_PATH)).Value)
 End Function
 
 Private Function ValidateRow(ByVal ws As Worksheet, ByVal rowNumber As Long, ByVal headerMap As Object) As String
     Dim missingFields As Collection
+    Dim errorFields As Collection
     Dim item As Variant
     Dim message As String
 
     Set missingFields = New Collection
+    Set errorFields = New Collection
+
+    AddErrorFieldIfNeeded errorFields, ws.Cells(rowNumber, headerMap(COL_NO)).Value, COL_NO
+    AddErrorFieldIfNeeded errorFields, ws.Cells(rowNumber, headerMap(COL_CATEGORY)).Value, COL_CATEGORY
+    AddErrorFieldIfNeeded errorFields, ws.Cells(rowNumber, headerMap(COL_SOURCE_PATH)).Value, COL_SOURCE_PATH
+    AddErrorFieldIfNeeded errorFields, ws.Cells(rowNumber, headerMap(COL_SOURCE_FILE)).Value, COL_SOURCE_FILE
+    AddErrorFieldIfNeeded errorFields, ws.Cells(rowNumber, headerMap(COL_DESTINATION_PATH)).Value, COL_DESTINATION_PATH
+
+    For Each item In errorFields
+        If Len(message) > 0 Then
+            message = message & "、"
+        End If
+        message = message & CStr(item)
+    Next item
+
+    If Len(message) > 0 Then
+        ValidateRow = "セルにエラー値が入力されています: " & message
+        Exit Function
+    End If
+
+    message = vbNullString
 
     If Len(TrimCell(ws.Cells(rowNumber, headerMap(COL_NO)).Value)) = 0 Then
         missingFields.Add COL_NO
@@ -260,7 +283,73 @@ Private Function BuildPath(ByVal folderPath As String, ByVal fileName As String)
 End Function
 
 Private Function TrimCell(ByVal cellValue As Variant) As String
+    If IsError(cellValue) Then
+        TrimCell = vbNullString
+        Exit Function
+    End If
+
     TrimCell = Trim$(CStr(cellValue))
+End Function
+
+Private Function CellHasInput(ByVal cellValue As Variant) As Boolean
+    If IsError(cellValue) Then
+        CellHasInput = True
+    Else
+        CellHasInput = Len(Trim$(CStr(cellValue))) > 0
+    End If
+End Function
+
+Private Sub AddErrorFieldIfNeeded(ByVal errorFields As Collection, ByVal cellValue As Variant, ByVal fieldName As String)
+    If IsError(cellValue) Then
+        errorFields.Add fieldName
+    End If
+End Sub
+
+Private Function CopyFileWithOverwrite(ByVal sourcePath As String, ByVal destinationPath As String) As String
+    Dim tempPath As String
+    Dim backupPath As String
+    Dim destinationExists As Boolean
+    Dim uniqueSuffix As String
+
+    uniqueSuffix = Format$(Now, "yyyymmddhhnnss") & "_" & CStr(CLng(Timer * 1000))
+    tempPath = destinationPath & ".tmp_" & uniqueSuffix
+    backupPath = destinationPath & ".bak_" & uniqueSuffix
+
+    On Error GoTo CopyFailed
+
+    FileCopy sourcePath, tempPath
+
+    destinationExists = Dir$(destinationPath, vbNormal Or vbHidden Or vbReadOnly Or vbSystem) <> vbNullString
+    If destinationExists Then
+        SetAttr destinationPath, vbNormal
+        Name destinationPath As backupPath
+    End If
+
+    Name tempPath As destinationPath
+
+    If destinationExists Then
+        SetAttr backupPath, vbNormal
+        Kill backupPath
+    End If
+
+    Exit Function
+
+CopyFailed:
+    CopyFileWithOverwrite = Err.Description
+
+    On Error Resume Next
+
+    If Dir$(tempPath, vbNormal Or vbHidden Or vbReadOnly Or vbSystem) <> vbNullString Then
+        SetAttr tempPath, vbNormal
+        Kill tempPath
+    End If
+
+    If destinationExists Then
+        If Dir$(backupPath, vbNormal Or vbHidden Or vbReadOnly Or vbSystem) <> vbNullString _
+            And Dir$(destinationPath, vbNormal Or vbHidden Or vbReadOnly Or vbSystem) = vbNullString Then
+            Name backupPath As destinationPath
+        End If
+    End If
 End Function
 
 Private Sub WriteResult(ByVal ws As Worksheet, ByVal rowNumber As Long, ByVal headerMap As Object, ByVal statusValue As String, ByVal remarksValue As String)
