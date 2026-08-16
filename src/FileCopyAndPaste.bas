@@ -1,8 +1,8 @@
 Attribute VB_Name = "FileCopyAndPaste"
 Option Explicit
 
-Private Const HEADER_ROW As Long = 1
-Private Const FIRST_DATA_ROW As Long = 2
+Private Const HEADER_ROW As Long = 4
+Private Const FIRST_DATA_ROW As Long = 5
 Private Const BUTTON_NAME As String = "btnCopyAndPaste"
 Private Const BUTTON_CAPTION As String = "コピー＆ペースト"
 
